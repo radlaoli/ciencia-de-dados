@@ -91,3 +91,67 @@ markers_table
 ```
 
 Aqui vemos os genes já marcado com os perfis correspondentes, sendo o Hormonal e o Basal os detentores da maior parte deles. Para a análise, se um grupo de tumores tem genes de um determinado perfil com uma expressão muito forte, ele será etiquetado com esse perfil.
+
+#  Escala: todos os atributos no mesmo pé
+
+## O problema
+
+
+```{python}
+# Média e desvio-padrão de cada gene, resumidos sobre os 505 genes
+gene_stats = (
+    expr
+    .agg(["mean", "std"])
+    .T
+)
+
+gene_stats_summary = gene_stats.describe().round(2)
+
+gene_stats_summary
+```
+
+Primeiro foram calculados a média e o desvio-padrão de cada um dos 505 genes, e depois essa tabela resume esses valores. A coluna `mean` mostra como as médias dos genes se distribuem, e a coluna `std` mostra o mesmo para os desvios-padrão. Os genes estão muito distantes se tratando de escala. A média de expressão vai de 1,01 (o gene menos ativo em média) até 10,09 (o mais ativo), e o desvio-padrão vai de 1,14 até 4,49. Logo, entende-se, que alguns genes variam quase quatro vezes mais entre os pacientes do que outros. Isso é um problema porque métodos como o PCA e o KMeans se baseiam em distâncias entre os pacientes. Os genes que variam mais pesariam muito mais nessas distâncias e dominariam a análise, mesmo sem serem os mais importantes na ação cancerígena.
+
+
+```{python}
+# Média versus desvio-padrão de cada gene, com alguns marcadores em destaque
+highlight = ["ESR1", "KRT5", "ERBB2", "MKI67", "COL14A1"]
+
+fig, ax = plt.subplots(figsize=(8, 4.5))
+ax.scatter(gene_stats["mean"], gene_stats["std"], color="#A1C9F4", s=14)
+ax.scatter(gene_stats.loc[highlight, "mean"], gene_stats.loc[highlight, "std"],
+           color="#1F4E79", s=30)
+           
+for gene in highlight:
+    ax.annotate(gene, gene_stats.loc[gene, ["mean", "std"]], xytext=(5, 3),
+                textcoords="offset points", fontsize=9, color="#333333")
+ax.set(xlabel="Média da expressão (log2 TPM + 1)", ylabel="Desvio-padrão")
+plt.tight_layout()
+plt.show()
+```
+
+Aqui podemos visualizar a dispersão dos desvios-padrão em comparação com a média da expressão, em que cada ponto representa um gene. Os pontos se espalham bastante nos dois eixos e não formam uma tendência, um gene ser mais ativo em média não significa que ele varie mais entre os pacientes. Os marcadores ESR1 e KRT5 mostram bem essa diferença, eles têm desvios-padrão altos (2,72 e 2,92), pois estão muito ativos em alguns tumores e quase desligados em outros, enquanto MKI67 tem o menor desvio entre eles (1,24). Já o ERBB2 tem a maior média dos destacados (7,07), mas um desvio-padrão baixo (1,53). Sem padronização, o ESR1 e o KRT5 pesariam mais que o dobro do MKI67 nas distâncias entre pacientes, apenas por variarem mais.
+
+
+```{python}
+# Padroniza cada gene para média 0 e desvio-padrão 1
+scaler = StandardScaler()
+X_scaled = pd.DataFrame(
+    scaler.fit_transform(expr),
+    index=expr.index,
+    columns=expr.columns,
+)
+
+scaled_check = (
+    X_scaled
+    .agg(["mean", "std"])
+    .T
+    .describe()
+    .loc[["min", "max"]]
+    .round(3)
+)
+
+scaled_check
+```
+
+Padronizamos os dados com o `StandardScaler` para que ficassem na mesma escala, com media 0 e desvio 1, como mostrado na tabela de mínimo e máximo.
