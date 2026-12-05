@@ -5,6 +5,9 @@
 
 ## Sumário
 
-### Unidade 2 - Atividades
-- [Aula 06 - Imputação e Normalização](notebooks/Unidade-2/Aula-06/06-atividade.qmd)
-- [Aula 07 - Inferência Estatística](notebooks/Unidade-2/Aula-07/07-atividade.qmd)
+### Unidade 2 - Aulas
+- [Aula 06 - Imputação e Normalização de Dados](notebooks/Unidade-2/Aula-06/06-imputacao-normalizacao.qmd)
+- [Aula 07 - Estatística Inferencial](notebooks/Unidade-2/Aula-07/07-estatistica-inferencial.qmd)
+- [Aula 08 - Testes Paramétricos](notebooks/Unidade-2/Aula-08/08-testes-parametricos.qmd)
+- [Aula 09 - Testes Não Paramétricos](notebooks/Unidade-2/Aula-09/09-testes-nao-parametricos.qmd)
+- [Aula 11 - Aprendizado Não Supervisionado](notebooks/Unidade-2/Aula-11/11-aprendizado-nao-supervizionado.qmd)
