@@ -247,3 +247,34 @@ distance_contrast
 ```
 
 Na tabela de ruído, o CV é de apenas 0,031, ou seja, os pacientes ficam praticamente à mesma distância uns dos outros, e não há como dizer quem está perto de quem. Nos 505 genes, o CV sobe para 0,156, cinco vezes maior, já que os dados reais têm estrutura. Nas 15 componentes, chega a 0,284, quase o dobro do valor dos genes. Logo, as componentes que ficaram de fora somavam principalmente ruído às distâncias, e sem elas fica mais fácil diferenciar pacientes próximos de distantes. Como o K-means se baseia nessas distâncias, o agrupamento será feito nesse espaço de 15 componentes.
+
+## UMAP: o espaço de visualização
+
+As 15 componentes ainda não cabem em um gráfico, e a PC1 com a PC2 juntas explicam só 27,6% da variância. Por isso, o UMAP é aplicado às 15 componentes para gerar uma versão em 2D dos pacientes, usada apenas para visualizar os dados.
+
+```{python}
+# Projeta as 15 componentes em 2D com o UMAP, apenas para visualização
+umap_model = UMAP(n_neighbors=15, min_dist=0.1, random_state=42)
+embedding = pd.DataFrame(
+    umap_model.fit_transform(X_pca),
+    index=expr.index,
+    columns=["UMAP1", "UMAP2"],
+)
+
+embedding.head()
+```
+
+A tabela mostra os 5 primeiros pacientes, agora descritos por apenas duas coordenadas, UMAP1 e UMAP2. Esses valores servem só para posicionar os pontos no gráfico e, diferente das componentes da PCA, não têm uma interpretação ligada aos genes.
+
+```{python}
+# Os mesmos pacientes no plano PC1 x PC2 e no plano do UMAP
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
+axes[0].scatter(X_pca[:, 0], X_pca[:, 1], color="#1F4E79", s=6, alpha=0.6)
+axes[0].set(title="PCA (PC1 x PC2)", xlabel="PC1", ylabel="PC2")
+axes[1].scatter(embedding["UMAP1"], embedding["UMAP2"], color="#1F4E79", s=6, alpha=0.6)
+axes[1].set(title="UMAP (a partir das 15 PCs)", xlabel="UMAP1", ylabel="UMAP2")
+plt.tight_layout()
+plt.show()
+```
+
+Os dois gráficos mostram os mesmos 1095 pacientes. No plano PC1 x PC2, já aparece um grupo à esquerda, com PC1 em torno de -20, separado de uma nuvem maior à direita, mas os pontos espalhados no meio deixam essa fronteira pouco definida. No UMAP, a separação fica bem mais nítida: 191 pacientes formam uma ilha isolada à esquerda, e são os mesmos que ficavam à esquerda na PCA (PC1 média de -18,8). O restante forma uma nuvem grande à direita, com regiões mais densas e uma ponta mais estreita na parte de baixo, o que sugere que dentro dela também existem subgrupos. Como o UMAP preserva quais pacientes são vizinhos, mas distorce o tamanho dos grupos e a distância entre eles, ele é usado só para desenhar os resultados, e o agrupamento continua sendo calculado nas 15 componentes da PCA.
