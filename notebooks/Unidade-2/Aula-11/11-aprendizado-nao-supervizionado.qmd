@@ -154,4 +154,33 @@ scaled_check = (
 scaled_check
 ```
 
-Padronizamos os dados com o `StandardScaler` para que ficassem na mesma escala, com media 0 e desvio 1, como mostrado na tabela de mínimo e máximo.
+Padronizamos os dados com o `StandardScaler` para que ficassem na mesma escala, com média 0 e desvio 1, como mostrado na tabela de mínimo e máximo.
+
+## O efeito na PCA
+
+
+```{python}
+# PC1 com e sem padronização: variância explicada e genes de maior peso
+pca_by_input = {
+    name: PCA(n_components=15, random_state=42).fit(data)
+    for name, data in {"sem padronizar": expr, "padronizado": X_scaled}.items()
+}
+
+pc1_comparison = pd.DataFrame(
+    {
+        name: {
+            "variância da PC1": f"{model.explained_variance_ratio_[0]:.1%}",
+            "genes de maior peso": ", ".join(
+                pd.Series(np.abs(model.components_[0]), index=expr.columns)
+                .nlargest(5)
+                .index
+            ),
+        }
+        for name, model in pca_by_input.items()
+    }
+).T
+
+pc1_comparison
+```
+
+Feita a comparação da PCA com e sem a padronização, podemos constatar que, sem padronizar, a PC1 explica 20,3% da variância total dos dados, e os genes de maior peso são TFF1, AGR3, TFF3, AGR2 e ESR1. Com os dados padronizados, a PC1 explica 19,4%, e os genes de maior peso passam a ser FOXA1, MLPH, ESR1, TBC1D9 e AGR3. Os que aparecem nos dois casos são o ESR1 e o AGR3. Isso mostra que a PC1 captura o mesmo padrão biológico nas duas versões: todos esses genes estão ligados ao perfil Hormonal (o ESR1 e o FOXA1 estão inclusive no dicionário de marcadores), então a principal diferença entre os pacientes é se o tumor depende ou não de hormônio. O que muda é quem tem mais peso. Sem padronizar, os genes mais importantes da PC1 são justamente os de maior desvio-padrão (o TFF1 é o 3º gene que mais varia entre os 505), enquanto com a padronização entram genes de variação moderada, como o MLPH e o TBC1D9, que antes ficavam escondidos. Ou seja, sem a padronização a PCA favorece os genes que variam mais, e com ela todos os genes têm a mesma chance de contribuir.
