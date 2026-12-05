@@ -183,4 +183,67 @@ pc1_comparison = pd.DataFrame(
 pc1_comparison
 ```
 
-Feita a comparação da PCA com e sem a padronização, podemos constatar que, sem padronizar, a PC1 explica 20,3% da variância total dos dados, e os genes de maior peso são TFF1, AGR3, TFF3, AGR2 e ESR1. Com os dados padronizados, a PC1 explica 19,4%, e os genes de maior peso passam a ser FOXA1, MLPH, ESR1, TBC1D9 e AGR3. Os que aparecem nos dois casos são o ESR1 e o AGR3. Isso mostra que a PC1 captura o mesmo padrão biológico nas duas versões: todos esses genes estão ligados ao perfil Hormonal (o ESR1 e o FOXA1 estão inclusive no dicionário de marcadores), então a principal diferença entre os pacientes é se o tumor depende ou não de hormônio. O que muda é quem tem mais peso. Sem padronizar, os genes mais importantes da PC1 são justamente os de maior desvio-padrão (o TFF1 é o 3º gene que mais varia entre os 505), enquanto com a padronização entram genes de variação moderada, como o MLPH e o TBC1D9, que antes ficavam escondidos. Ou seja, sem a padronização a PCA favorece os genes que variam mais, e com ela todos os genes têm a mesma chance de contribuir.
+
+
+# Redução de dimensionalidade
+
+## PCA: o espaço de trabalho
+
+Nesta parte, a PCA é usada para diminuir o número de dimensões antes do agrupamento, já que, com 505 genes, muitos variam juntos e as distâncias entre os pacientes tendem a ficar parecidas. Primeiro, a PCA é ajustada com todas as componentes para ver quanto da variância cada uma acumula.
+
+```{python}
+# Variância explicada acumulada por todas as componentes
+pca_full = PCA(random_state=42).fit(X_scaled)
+cumulative_variance = np.cumsum(pca_full.explained_variance_ratio_)
+
+fig, ax = plt.subplots(figsize=(9, 4))
+ax.plot(np.arange(1, 101), cumulative_variance[:100], color="#1F4E79", linewidth=2)
+ax.axvline(15, color="#DD8452", linestyle="--")
+ax.annotate(f"15 PCs: {cumulative_variance[14]:.1%}", (15, cumulative_variance[14]),
+            xytext=(8, -18), textcoords="offset points", color="#DD8452")
+ax.set(xlabel="Número de componentes", ylabel="Variância explicada acumulada",
+       xlim=(0, 100), ylim=(0, 1))
+plt.tight_layout()
+plt.show()
+```
+
+No gráfico, a curva sobe rápido nas primeiras componentes e depois vai ficando quase reta. Com 15 componentes, a variância explicada chega a 52,6%, e para alcançar 80% seriam necessárias 95. Depois da 15ª, cada componente acrescenta menos de 1% da variância, ou seja, traz pouca informação nova, e boa parte dela é ruído. Por isso foram mantidas 15 componentes, que concentram os padrões principais dos dados em uma tabela bem menor.
+
+```{python}
+# Projeta os pacientes nas 15 primeiras componentes principais
+pca = PCA(n_components=15, random_state=42)
+X_pca = pca.fit_transform(X_scaled)
+
+X_pca.shape
+```
+
+Com a projeção, a tabela passa de 1095 x 505 para 1095 x 15: os mesmos pacientes, agora descritos por bem menos colunas.
+
+Em seguida, as distâncias entre todos os pares de pacientes são comparadas em três espaços: os 505 genes padronizados, as 15 componentes e uma tabela de ruído aleatório do mesmo tamanho. A medida usada é o coeficiente de variação (CV) das distâncias, que é o desvio-padrão dividido pela média. Quanto menor o CV, mais parecidas as distâncias são entre si.
+
+```{python}
+# Contraste das distâncias entre pares de pacientes em três espaços
+rng = np.random.default_rng(42)
+spaces = {
+    "505 genes padronizados": X_scaled,
+    "15 componentes principais": X_pca,
+    "ruído puro (505 colunas)": rng.normal(size=X_scaled.shape),
+}
+
+pair_distances = {
+    name: pairwise_distances(data)[np.triu_indices(len(data), k=1)]
+    for name, data in spaces.items()
+}
+
+distance_contrast = (
+    pd.Series(pair_distances)
+    .map(lambda d: d.std() / d.mean())
+    .round(3)
+    .rename("CV das distâncias")
+    .to_frame()
+)
+
+distance_contrast
+```
+
+Na tabela de ruído, o CV é de apenas 0,031, ou seja, os pacientes ficam praticamente à mesma distância uns dos outros, e não há como dizer quem está perto de quem. Nos 505 genes, o CV sobe para 0,156, cinco vezes maior, já que os dados reais têm estrutura. Nas 15 componentes, chega a 0,284, quase o dobro do valor dos genes. Logo, as componentes que ficaram de fora somavam principalmente ruído às distâncias, e sem elas fica mais fácil diferenciar pacientes próximos de distantes. Como o K-means se baseia nessas distâncias, o agrupamento será feito nesse espaço de 15 componentes.
