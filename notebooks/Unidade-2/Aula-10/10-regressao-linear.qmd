@@ -1,0 +1,79 @@
+---
+title: "Aula 10 - Regressão Linear"
+lang: pt
+---
+
+# Preparando o Ambiente
+```{python}
+# Importa as bibliotecas e define o tema dos gráficos
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from matplotlib.patches import Patch
+from scipy import stats
+from scipy.interpolate import CubicSpline
+from sklearn.dummy import DummyRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import (
+    mean_absolute_error,
+    mean_squared_error,
+    r2_score,
+    root_mean_squared_error,
+)
+from sklearn.model_selection import (
+    KFold,
+    cross_val_predict,
+    cross_validate,
+    train_test_split,
+)
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+sns.set_theme(style="whitegrid", palette="colorblind")
+```
+
+## Conhecendo a base
+
+```{python}
+# Carrega a base de grupos de quarteirões da Califórnia
+housing = pd.read_csv("../../../data/california_housing.csv")
+
+housing.head()
+```
+
+Cada linha é um grupo de quarteirões do censo de 1990, e não uma casa. As oito primeiras colunas descrevem o grupo: renda, idade das casas, cômodos, quartos, população, moradores por domicílio e localização. A última, `MedHouseVal`, é o valor mediano das casas em centenas de milhares de dólares, e é ela que queremos prever. Já nessas cinco linhas aparecem grupos com renda alta (`MedInc` acima de 7, ou seja, mais de US$ 70 mil) e casas avaliadas entre 3,4 e 4,5.
+
+```{python}
+# Resumo das nove colunas
+housing_summary = (
+    housing
+    .describe()
+    .T
+    .round(2)
+)
+
+housing_summary
+```
+
+Todas as colunas têm 20.640 observações, então não há valores ausentes para tratar. Algumas colunas têm valores extremos bem distantes do restante. `AveRooms` chega a 141,91 cômodos por domicílio e `AveOccup` a 1.243,33 moradores, enquanto o terceiro quartil delas fica em 6,05 e 3,28. Ou seja, são poucos grupos muito atípicos que puxam a média e o desvio-padrão para cima. Também chama atenção que o máximo de `MedHouseVal` é exatamente 5,0 e o de `HouseAge` exatamente 52, valores redondos demais. O censo agrupou tudo o que passava de US$ 500 mil e de 52 anos nesses limites, logo, para esses grupos sabemos apenas que o valor real é pelo menos esse.
+
+## Antes de tudo: o teste cego
+
+Antes de qualquer análise, 20% das linhas são separadas e guardadas para a avaliação final.
+
+```{python}
+# Separa 20% das linhas como teste cego, antes de qualquer análise
+X = housing.drop(columns="MedHouseVal")
+y = housing["MedHouseVal"]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.20, random_state=42
+)
+
+train = X_train.assign(MedHouseVal=y_train)
+
+print(f"Treino: {len(X_train)} linhas · Teste cego: {len(X_test)} linhas")
+```
+
+Ficamos com 16.512 linhas de treino e 4.128 de teste cego. Toda a exploração e a comparação de modelos daqui em diante usam só o treino. O teste cego fica guardado até o fim, para que a avaliação final meça o desempenho em bairros que o modelo realmente nunca viu.
