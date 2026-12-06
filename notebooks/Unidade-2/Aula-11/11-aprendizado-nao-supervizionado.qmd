@@ -277,7 +277,7 @@ plt.tight_layout()
 plt.show()
 ```
 
-Os dois gráficos mostram os mesmos 1095 pacientes. No plano PC1 x PC2, já aparece um grupo à esquerda, com PC1 em torno de -20, separado de uma nuvem maior à direita, mas os pontos espalhados no meio deixam essa fronteira pouco definida. No UMAP, a separação fica bem mais nítida: 191 pacientes formam uma ilha isolada à esquerda, e são os mesmos que ficavam à esquerda na PCA (PC1 média de -18,8). O restante forma uma nuvem grande à direita, com regiões mais densas e uma ponta mais estreita na parte de baixo, o que sugere que dentro dela também existem subgrupos. Como o UMAP preserva quais pacientes são vizinhos, mas distorce o tamanho dos grupos e a distância entre eles, ele é usado só para desenhar os resultados, e o agrupamento continua sendo calculado nas 15 componentes da PCA.
+Nos dois gráficos aparece um grupo isolado à esquerda e uma nuvem maior à direita, mas no UMAP essa separação fica bem mais nítida, e a nuvem maior mostra regiões que sugerem subgrupos. Como o UMAP distorce o tamanho dos grupos e a distância entre eles, ele é usado só para visualizar, e o agrupamento continua sendo feito nas 15 componentes.
 
 # Agrupamento com K-means
 
