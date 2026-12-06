@@ -443,3 +443,70 @@ significant_genes
 ```
 
 Dos 505 genes, 501 têm p < 0,05 e 472 têm p < 1e-10, ou seja, quase todos aparecem como significantes, e entre os 4 que ficaram de fora está o SLC5A8, o gene de menor F. Esse resultado não traz informação nova, já que os clusters foram formados a partir desses mesmos genes, então era esperado que quase todos diferissem entre eles. Por isso, aqui o F é usado só para ordenar os genes pelo quanto separam os clusters.
+
+## Tradução pelo dicionário
+
+Agora o dicionário de marcadores entra para dar nome aos clusters. Para cada cluster, é calculado um escore de assinatura, a média dos escores-z dos genes de cada perfil, e assim todos os perfis são comparados com todos os clusters de uma vez.
+
+```{python}
+# Escore de assinatura: média do escore-z dos genes de cada perfil, por cluster
+signature_scores = pd.DataFrame(
+    {profile: cluster_zscores[genes].mean(axis=1) for profile, genes in markers.items()}
+).rename_axis("cluster")
+
+signature_scores.round(2)
+```
+
+A tabela tem um valor para cada combinação de cluster e perfil, em que valores positivos indicam que os genes daquele perfil estão mais expressos no cluster do que na média dos pacientes. O maior valor é o do Basal no cluster 3 (1,27), e o menor é o do Hormonal nesse mesmo cluster (-1,60).
+
+```{python}
+# Mapa de calor dos escores de assinatura
+diverging = LinearSegmentedColormap.from_list(
+    "diverging", ["#1F4E79", "#FFFFFF", "#DD8452"]
+)
+
+fig, ax = plt.subplots(figsize=(8, 3.5))
+sns.heatmap(signature_scores, cmap=diverging, center=0, vmin=-1.6, vmax=1.6,
+            annot=True, fmt=".2f", linewidths=1,
+            cbar_kws={"label": "escore-z médio"}, ax=ax)
+ax.set(xlabel="Perfil do dicionário", ylabel="Cluster")
+plt.tight_layout()
+plt.show()
+```
+
+No mapa de calor, cada cluster tem um perfil que se destaca com a cor mais forte da sua linha: o cluster 0 no HER2 (0,81), o 1 no Estromal (0,83), o 2 no Hormonal (0,56) e o 3 no Basal (1,27). O cluster 3 é o que tem o contraste mais forte, com o Basal bem alto e o Hormonal bem baixo, o que combina com o FOXA1 e o ESR1 baixos e o FOXC1 alto que apareceram na ANOVA. O cluster 1, além do Estromal, também tem o Hormonal positivo (0,45), próximo do valor do cluster 2.
+
+Cada cluster recebe como nome o perfil com o maior escore na sua linha.
+
+```{python}
+# Rótulo de cada cluster: o perfil de maior escore de assinatura
+cluster_names = signature_scores.idxmax(axis=1)
+labels = clusters.map(cluster_names).rename("rotulo")
+
+label_sizes = labels.value_counts()
+
+label_sizes
+```
+
+Com isso, os clusters 0, 1, 2 e 3 passam a ser HER2, Estromal, Hormonal e Basal, com 181, 374, 346 e 194 pacientes. O perfil Proliferativo não deu nome a nenhum grupo: o seu escore é maior no Basal (0,72) e no HER2 (0,33), fica perto de zero no Hormonal (0,08) e é negativo no Estromal (-0,61), então a proliferação aparece mais como algo que varia entre os grupos do que como um grupo próprio. Já o Estromal, que está ligado ao tecido ao redor do tumor e não a um tipo de tumor, formou o maior cluster, ou seja, o K-means separou os pacientes pelo que mais muda na expressão, e não necessariamente pelos tipos de tumor que se esperava encontrar.
+
+```{python}
+# UMAP colorido pelos rótulos
+label_colors = {
+    "Hormonal": "#1F4E79",
+    "HER2": "#DD8452",
+    "Estromal": "#A1C9F4",
+    "Basal": "#333333",
+}
+
+fig, ax = plt.subplots(figsize=(7, 5.5))
+for label, color in label_colors.items():
+    members = embedding[labels == label]
+    ax.scatter(members["UMAP1"], members["UMAP2"], color=color, s=8, label=label)
+ax.set(xlabel="UMAP1", ylabel="UMAP2")
+ax.legend(markerscale=3, loc="upper left", bbox_to_anchor=(1.01, 1))
+plt.tight_layout()
+plt.show()
+```
+
+Com os nomes no lugar dos números, o UMAP mostra o Basal na ilha isolada à esquerda e os outros três dividindo a nuvem maior: o Estromal na parte de cima, o Hormonal no lado direito e o HER2 na parte de baixo, incluindo a ponta estreita. O Basal, que é o grupo com os escores mais extremos, também é o mais separado no gráfico, enquanto Hormonal, Estromal e HER2 continuam com as fronteiras encostadas, como já acontecia com os números.
