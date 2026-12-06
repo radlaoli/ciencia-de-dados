@@ -321,3 +321,36 @@ plt.show()
 ```
 
 No gráfico da inércia não há um cotovelo bem marcado, mas as quedas vão ficando menores: de k = 2 para 3 a inércia cai 13,8%, de 3 para 4 cai 10,6%, e de 4 para 5 só 6,1%. No da silhueta, o ponto em destaque é o k = 4, um segundo pico depois da queda que vem do k = 2. Com k = 2, a separação é a mais clara, já que um dos grupos reúne os 191 pacientes da ilha isolada do UMAP e mais 48 pacientes da nuvem, mas essa divisão diz pouco sobre o que acontece dentro da nuvem maior. Com k = 4, a nuvem é dividida em três partes e a silhueta ainda sustenta essa divisão, o que deixa de acontecer de k = 5 em diante, quando ela cai para 0,172 ou menos. Por isso, o modelo segue com k = 4.
+
+## O modelo com k = 4
+
+Com k = 4 escolhido, é usado o modelo que já tinha sido ajustado na etapa anterior, e cada paciente recebe o número do seu cluster.
+
+```{python}
+# K-means com k = 4 e o tamanho de cada grupo
+kmeans = kmeans_by_k[4]
+clusters = pd.Series(kmeans.labels_, index=expr.index, name="cluster")
+
+cluster_sizes = clusters.value_counts().sort_index()
+
+cluster_sizes
+```
+
+Os quatro clusters têm 181, 374, 346 e 194 pacientes, então nenhum grupo ficou muito pequeno. Os números de 0 a 3 servem só para identificar os grupos e não indicam ordem nem importância. Com outro `random_state`, os mesmos grupos poderiam aparecer com números trocados.
+
+```{python}
+# UMAP colorido pelo identificador bruto do cluster
+cluster_colors = {0: "#1F4E79", 1: "#DD8452", 2: "#A1C9F4", 3: "#333333"}
+
+fig, ax = plt.subplots(figsize=(7, 5.5))
+for cluster_id, color in cluster_colors.items():
+    members = embedding[clusters == cluster_id]
+    ax.scatter(members["UMAP1"], members["UMAP2"], color=color, s=8,
+               label=f"cluster {cluster_id}")
+ax.set(xlabel="UMAP1", ylabel="UMAP2")
+ax.legend(markerscale=3, loc="upper left", bbox_to_anchor=(1.01, 1))
+plt.tight_layout()
+plt.show()
+```
+
+Mesmo com os clusters calculados nas 15 componentes, sem usar o UMAP, cada um ocupa uma região própria do gráfico. O cluster 3 é a ilha isolada à esquerda: dos seus 194 pacientes, 191 estão nela e só 3 ficam na nuvem maior. Os outros três clusters dividem a nuvem: o cluster 1 fica na parte de cima e à esquerda, o cluster 2 no lado direito, e o cluster 0 na parte de baixo, incluindo a ponta estreita que já aparecia no UMAP. Entre os clusters 0, 1 e 2 as fronteiras se encostam, e há alguns pontos de uma cor no meio de outra, o que combina com a silhueta baixa vista na escolha de k. Até aqui, os grupos são só números, e falta descobrir o que cada um representa.
