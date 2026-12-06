@@ -77,3 +77,117 @@ print(f"Treino: {len(X_train)} linhas · Teste cego: {len(X_test)} linhas")
 ```
 
 Ficamos com 16.512 linhas de treino e 4.128 de teste cego. Toda a exploração e a comparação de modelos daqui em diante usam só o treino. O teste cego fica guardado até o fim, para que a avaliação final meça o desempenho em bairros que o modelo realmente nunca viu.
+
+# Regressão linear simples, passo a passo
+
+## Olhando para os dados
+
+```{python}
+# Distribuição do valor das casas e relação com a renda
+fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
+
+axes[0].hist(train["MedHouseVal"], bins=50, color="#A1C9F4", edgecolor="white")
+axes[0].set(xlabel="Valor mediano das casas (US$ 100 mil)",
+            ylabel="Grupos de quarteirões")
+
+hexes = axes[1].hexbin(train["MedInc"], train["MedHouseVal"], gridsize=45,
+                       cmap="Blues", mincnt=1, bins="log")
+fig.colorbar(hexes, ax=axes[1], label="Grupos (escala log)")
+axes[1].set(xlabel="Renda mediana (US$ 10 mil)",
+            ylabel="Valor mediano das casas (US$ 100 mil)")
+
+plt.tight_layout()
+plt.show()
+```
+
+No histograma, a maior parte dos bairros se concentra nos valores mais baixos e a distribuição se estende numa cauda à direita, com uma barra isolada no 5,0 que corresponde ao teto do censo. No painel da direita, o valor sobe com a renda de forma aproximadamente linear, mas com bastante dispersão para uma mesma renda, e o teto aparece como uma faixa horizontal atravessando todas as rendas. Ou seja, a renda explica uma parte do valor das casas, mas não tudo.
+
+```{python}
+# Proporção de grupos no teto de 5,0
+capped_share = (train["MedHouseVal"] >= 5).mean()
+
+print(f"Grupos no teto de 5,0: {capped_share:.1%}")
+```
+
+Cerca de 4,9% dos grupos do treino estão no teto. Para esses bairros, o modelo vai aprender um valor de 5,0, mesmo que o valor real seja maior.
+
+## Ajustando a reta com o scikit-learn
+
+```{python}
+# Reta de mínimos quadrados ajustada com o scikit-learn
+m1 = LinearRegression()
+m1.fit(X_train[["MedInc"]], y_train)
+
+print(f"β0 = {m1.intercept_:.4f} · β1 = {m1.coef_[0]:.4f}")
+
+new_incomes = pd.DataFrame({"MedInc": [2, 4, 8]})
+m1.predict(new_incomes)
+```
+
+A reta ajustada, que passamos a chamar de M1, tem intercepto 0,4446 e inclinação 0,4193. Pela inclinação, cada US$ 10 mil a mais na renda mediana está associado a cerca de 0,42 a mais no valor das casas, em centenas de milhares de dólares. Isso descreve uma associação entre bairros, e não que aumentar a renda de um bairro valorizaria as casas. O intercepto seria o valor de um bairro com renda zero, que não existe na base (a menor renda é 0,5), então ele serve apenas para posicionar a reta. Aplicando o modelo a rendas de 2, 4 e 8, os valores previstos são 1,28, 2,12 e 3,80, e dobrar a renda de 4 para 8 não dobra o valor previsto, justamente por causa do intercepto.
+
+## O que a minimização faz
+
+```{python}
+# Resíduos de 15 grupos em relação à reta ajustada e a uma reta no olho
+sample = train.sample(15, random_state=3)
+income_grid = pd.DataFrame(
+    {"MedInc": np.linspace(sample["MedInc"].min(), sample["MedInc"].max(), 100)}
+)
+
+lines = {
+    "Mínimos quadrados": lambda df: m1.predict(df[["MedInc"]]),
+    "Reta no olho": lambda df: -0.5 + 0.75 * df["MedInc"],
+}
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
+for ax, (name, predict) in zip(axes, lines.items()):
+    fitted = predict(sample)
+    ax.vlines(sample["MedInc"], fitted, sample["MedHouseVal"],
+              color="#DD8452", linewidth=1.5)
+    ax.scatter(sample["MedInc"], sample["MedHouseVal"], color="#1F4E79", zorder=3)
+    ax.plot(income_grid["MedInc"], predict(income_grid), color="#333333", linewidth=2)
+    mse = mean_squared_error(sample["MedHouseVal"], fitted)
+    ax.set(title=f"{name}: EQM = {mse:.3f}", xlabel="Renda mediana (US$ 10 mil)")
+axes[0].set_ylabel("Valor mediano das casas (US$ 100 mil)")
+plt.tight_layout()
+plt.show()
+```
+
+A reta no olho, mais inclinada, fica mais próxima de alguns pontos, mas deixa resíduos bem grandes em outros, e como os resíduos são elevados ao quadrado, esses poucos erros grandes pesam muito no total. Por isso o EQM dela é 0,910, contra 0,720 da reta de mínimos quadrados, que distribui melhor os erros. Lembrando que o M1 foi ajustado com todo o treino, e não só com esses 15 bairros
+
+## Medindo o erro
+
+Para ter uma referência, as previsões do M1 são comparadas com as de um modelo que ignora a renda e prevê sempre a média.
+
+```{python}
+# Previsões do modelo de referência e do M1 nos próprios dados de ajuste
+baseline = DummyRegressor(strategy="mean").fit(X_train[["MedInc"]], y_train)
+
+predictions = {
+    "Referência (média)": baseline.predict(X_train[["MedInc"]]),
+    "M1 (renda)": m1.predict(X_train[["MedInc"]]),
+}
+```
+
+```{python}
+# MAE, RMSE e R² de cada modelo
+fit_metrics = (
+    pd.DataFrame(
+        {
+            name: {
+                "MAE": mean_absolute_error(y_train, pred),
+                "RMSE": root_mean_squared_error(y_train, pred),
+                "R²": r2_score(y_train, pred),
+            }
+            for name, pred in predictions.items()
+        }
+    )
+    .T
+    .round(4)
+)
+
+fit_metrics
+```
+
+O M1 erra menos que a referência nas três métricas. O MAE cai de 0,9139 para 0,6250, ou seja, o erro típico passa de cerca de US$ 91 mil para US$ 62 mil, e o RMSE cai de 1,1562 para 0,8361. O R² da referência é 0, já que ela é o próprio ponto de comparação, e o do M1 é 0,477, logo, só a renda já explica quase metade da variação do valor das casas. Esses números, porém, foram calculados nos mesmos dados usados no ajuste.
