@@ -10,4 +10,5 @@
 - [Aula 07 - Estatística Inferencial](notebooks/Unidade-2/Aula-07/07-estatistica-inferencial.qmd)
 - [Aula 08 - Testes Paramétricos](notebooks/Unidade-2/Aula-08/08-testes-parametricos.qmd)
 - [Aula 09 - Testes Não Paramétricos](notebooks/Unidade-2/Aula-09/09-testes-nao-parametricos.qmd)
+- [Aula 10 - Regressão Linear](notebooks/Unidade-2/Aula-10/10-regressao-linear.qmd)
 - [Aula 11 - Aprendizado Não Supervisionado](notebooks/Unidade-2/Aula-11/11-aprendizado-nao-supervizionado.qmd)
