@@ -354,3 +354,92 @@ plt.show()
 ```
 
 Mesmo com os clusters calculados nas 15 componentes, sem usar o UMAP, cada um ocupa uma região própria do gráfico. O cluster 3 é a ilha isolada à esquerda: dos seus 194 pacientes, 191 estão nela e só 3 ficam na nuvem maior. Os outros três clusters dividem a nuvem: o cluster 1 fica na parte de cima e à esquerda, o cluster 2 no lado direito, e o cluster 0 na parte de baixo, incluindo a ponta estreita que já aparecia no UMAP. Entre os clusters 0, 1 e 2 as fronteiras se encostam, e há alguns pontos de uma cor no meio de outra, o que combina com a silhueta baixa vista na escolha de k. Até aqui, os grupos são só números, e falta descobrir o que cada um representa.
+
+# Dando nome aos clusters
+
+## Atributos discriminantes
+
+Para começar a entender os clusters, é calculada em cada um a média do escore-z de cada gene, em que valores positivos indicam que o gene está mais expresso naquele cluster do que na média dos pacientes. A tabela mostra os cinco genes com a maior média em cada cluster.
+
+```{python}
+# Escore-z médio de cada gene dentro de cada cluster
+cluster_zscores = X_scaled.groupby(clusters).mean()
+
+top_genes = pd.DataFrame(
+    {
+        f"cluster {cluster_id}": row.nlargest(5).index
+        for cluster_id, row in cluster_zscores.iterrows()
+    },
+    index=pd.RangeIndex(1, 6, name="posição"),
+)
+
+top_genes
+```
+
+Cada cluster tem um conjunto diferente de genes em alta, sem nenhum gene repetido entre eles: o cluster 0 é liderado pelo MAB21L4 e tem o ERBB2 em 5º, o cluster 1 pelo COL14A1, o cluster 2 pelo NKAIN1, com o ESR1 logo em seguida, e o cluster 3 pelo FOXC1. O cluster 3 tem os valores mais altos, com escores-z médios entre 1,51 e 1,74 nos seus cinco primeiros genes, enquanto nos outros clusters eles ficam entre 0,68 e 0,99. Isso combina com ele ser o grupo mais isolado no UMAP. Mas essa tabela olha só para as médias, então ainda não mostra o quanto os pacientes de cada cluster se espalham em torno delas.
+
+### A ANOVA como régua de separação
+
+Aqui a ANOVA é rodada para cada gene com o `f_classif`, usando os clusters como grupos. Cada gene recebe um F, que fica maior quanto mais as médias dos clusters se afastam umas das outras em comparação com a variação dentro de cada cluster, e assim os genes podem ser ordenados pelo quanto separam os quatro grupos ao mesmo tempo.
+
+```{python}
+# Estatística F e p-valor da ANOVA de cada gene, com os clusters como grupos
+f_statistic, p_values = f_classif(expr, clusters)
+f_scores = pd.Series(f_statistic, index=expr.columns, name="F")
+
+anova_ranking = (
+    f_scores
+    .nlargest(10)
+    .round(0)
+    .to_frame()
+)
+
+anova_ranking
+```
+
+O FOXA1 lidera o ranking com F de 2229, seguido pelo MLPH, com 1521. Os dois têm expressão média entre 6,7 e 8,4 nos clusters 0, 1 e 2 e abaixo de 2,6 no cluster 3, então separam principalmente o cluster 3 dos outros. O FOXC1, em 4º, faz o contrário: é mais alto no cluster 3 (6,30) do que nos demais (entre 2,08 e 3,30), e já era o primeiro gene desse cluster na tabela anterior. Já o ESR1, em 5º, também muda dentro da nuvem maior, com média de 4,27 no cluster 0, 6,82 no cluster 1 e 7,74 no cluster 2. Ou seja, boa parte do topo do ranking vem da separação do cluster 3, que é a diferença mais forte nos dados.
+
+Para comparar, o gráfico mostra a expressão por cluster do gene de maior F, o FOXA1, e do gene de menor F, o SLC5A8.
+
+```{python}
+# Expressão por cluster do gene de maior F e do gene de menor F
+contrast_genes = [f_scores.idxmax(), f_scores.idxmin()]
+cluster_ids = sorted(clusters.unique())
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
+for ax, gene in zip(axes, contrast_genes):
+    groups = [expr.loc[clusters == cluster_id, gene] for cluster_id in cluster_ids]
+    ax.boxplot(groups, tick_labels=[f"cluster {c}" for c in cluster_ids],
+               patch_artist=True, boxprops={"facecolor": "#A1C9F4"},
+               medianprops={"color": "#1F4E79", "linewidth": 2},
+               flierprops={"markersize": 2, "markerfacecolor": "#333333"})
+    ax.axhline(expr[gene].mean(), color="#DD8452", linestyle="--",
+               label="média geral")
+    ax.set(title=f"{gene}: F = {f_scores[gene]:.1f}".replace(".", ","))
+axes[0].set(ylabel="Expressão (log2 TPM + 1)")
+axes[0].legend(loc="lower left")
+plt.tight_layout()
+plt.show()
+```
+
+No FOXA1, as caixas dos clusters 0, 1 e 2 ficam acima da média geral (linha tracejada) e são estreitas, enquanto a do cluster 3 fica bem abaixo, sem se sobrepor às outras. Quase toda a variação desse gene acontece entre os grupos: os clusters explicam cerca de 86% dela. No SLC5A8, as quatro caixas são parecidas, com medianas perto de zero e, em todos os clusters, alguns pacientes com expressão alta. O gene varia bastante entre os pacientes, mas essa variação não tem relação com os clusters, que explicam menos de 1% dela, e o seu F fica em 1,47, perto de 1.
+
+### Por que não ler os p-valores
+
+A ANOVA também devolve um p-valor para cada gene, e a tabela abaixo conta quantos genes seriam considerados significantes.
+
+```{python}
+# Quantos genes seriam "significantes" pela ANOVA
+significant_genes = pd.Series(
+    {
+        "p < 0,05": (p_values < 0.05).sum(),
+        "p < 1e-10": (p_values < 1e-10).sum(),
+        "total de genes": len(p_values),
+    },
+    name="genes",
+)
+
+significant_genes
+```
+
+Dos 505 genes, 501 têm p < 0,05 e 472 têm p < 1e-10, ou seja, quase todos aparecem como significantes, e entre os 4 que ficaram de fora está o SLC5A8, o gene de menor F. Esse resultado não traz informação nova, já que os clusters foram formados a partir desses mesmos genes, então era esperado que quase todos diferissem entre eles. Por isso, aqui o F é usado só para ordenar os genes pelo quanto separam os clusters.
