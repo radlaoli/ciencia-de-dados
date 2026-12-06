@@ -510,3 +510,28 @@ plt.show()
 ```
 
 Com os nomes no lugar dos números, o UMAP mostra o Basal na ilha isolada à esquerda e os outros três dividindo a nuvem maior: o Estromal na parte de cima, o Hormonal no lado direito e o HER2 na parte de baixo, incluindo a ponta estreita. O Basal, que é o grupo com os escores mais extremos, também é o mais separado no gráfico, enquanto Hormonal, Estromal e HER2 continuam com as fronteiras encostadas, como já acontecia com os números.
+
+## Uma árvore de decisão substituta
+
+Para descrever os grupos com regras simples, sem usar o dicionário, é treinada uma árvore de decisão de profundidade 3, que tenta prever o rótulo de cada paciente a partir da expressão dos 505 genes, imitando o resultado do K-means.
+
+```{python}
+# Árvore de decisão de profundidade 3 imitando a partição do K-means
+surrogate_tree = DecisionTreeClassifier(max_depth=3, random_state=42).fit(expr, labels)
+fidelity = surrogate_tree.score(expr, labels)
+
+round(fidelity, 3)
+```
+
+A árvore reproduz o rótulo do K-means em 82,9% dos pacientes, mesmo fazendo no máximo três perguntas sobre os genes de cada um. Ou seja, a maior parte da divisão feita pelo K-means pode ser resumida em poucas regras.
+
+```{python}
+# Regras da árvore substituta
+fig, ax = plt.subplots(figsize=(14, 6))
+plot_tree(surrogate_tree, feature_names=expr.columns, class_names=surrogate_tree.classes_,
+          filled=False, impurity=False, proportion=True, fontsize=8, ax=ax)
+plt.tight_layout()
+plt.show()
+```
+
+A primeira pergunta da árvore é sobre o MLPH, o segundo gene do ranking da ANOVA, e só ela já separa quase todo o grupo Basal. Depois, o SFRP1 e o RERG dividem o restante entre Estromal, Hormonal e HER2. Dos genes usados pela árvore, só o ESR1 está no dicionário, então ela descreve os grupos sem depender dos marcadores escolhidos.
