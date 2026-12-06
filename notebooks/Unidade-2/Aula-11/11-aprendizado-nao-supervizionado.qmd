@@ -278,3 +278,46 @@ plt.show()
 ```
 
 Os dois gráficos mostram os mesmos 1095 pacientes. No plano PC1 x PC2, já aparece um grupo à esquerda, com PC1 em torno de -20, separado de uma nuvem maior à direita, mas os pontos espalhados no meio deixam essa fronteira pouco definida. No UMAP, a separação fica bem mais nítida: 191 pacientes formam uma ilha isolada à esquerda, e são os mesmos que ficavam à esquerda na PCA (PC1 média de -18,8). O restante forma uma nuvem grande à direita, com regiões mais densas e uma ponta mais estreita na parte de baixo, o que sugere que dentro dela também existem subgrupos. Como o UMAP preserva quais pacientes são vizinhos, mas distorce o tamanho dos grupos e a distância entre eles, ele é usado só para desenhar os resultados, e o agrupamento continua sendo calculado nas 15 componentes da PCA.
+
+# Agrupamento com K-means
+
+## Escolhendo k
+
+O K-means não define sozinho quantos grupos existem, então o algoritmo é rodado nas 15 componentes para k de 2 a 8. Para cada k, são registradas a inércia, que é a soma das distâncias ao quadrado de cada paciente até o centro do seu grupo, e a silhueta, que vai de -1 a 1 e indica o quanto cada paciente está mais perto do próprio grupo do que do grupo vizinho.
+
+```{python}
+# Inércia e silhueta para k de 2 a 8, no espaço das 15 componentes
+k_values = range(2, 9)
+kmeans_by_k = {
+    k: KMeans(n_clusters=k, n_init=10, random_state=42).fit(X_pca)
+    for k in k_values
+}
+
+k_selection = pd.DataFrame(
+    {
+        "inércia": [model.inertia_ for model in kmeans_by_k.values()],
+        "silhueta": [
+            silhouette_score(X_pca, model.labels_) for model in kmeans_by_k.values()
+        ],
+    },
+    index=pd.Index(k_values, name="k"),
+).round(3)
+
+k_selection
+```
+
+A inércia diminui a cada k a mais, de 202.505 em k = 2 até 130.833 em k = 8, o que já era esperado, porque com mais centros cada paciente tende a ficar mais perto de algum deles. Já a silhueta tem o maior valor em k = 2 (0,334), cai para 0,199 em k = 3, sobe um pouco para 0,203 em k = 4 e depois volta a cair, até 0,155 em k = 8. Todos os valores ficam bem longe de 1, ou seja, os grupos têm fronteiras próximas uns dos outros.
+
+```{python}
+# Curvas de inércia e silhueta em função de k
+fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+axes[0].plot(k_selection.index, k_selection["inércia"], marker="o", color="#1F4E79")
+axes[0].set(xlabel="k", ylabel="Inércia", title="Inércia (cotovelo)")
+axes[1].plot(k_selection.index, k_selection["silhueta"], marker="o", color="#1F4E79")
+axes[1].scatter(4, k_selection.loc[4, "silhueta"], color="#DD8452", s=90, zorder=3)
+axes[1].set(xlabel="k", ylabel="Silhueta média", title="Silhueta")
+plt.tight_layout()
+plt.show()
+```
+
+No gráfico da inércia não há um cotovelo bem marcado, mas as quedas vão ficando menores: de k = 2 para 3 a inércia cai 13,8%, de 3 para 4 cai 10,6%, e de 4 para 5 só 6,1%. No da silhueta, o ponto em destaque é o k = 4, um segundo pico depois da queda que vem do k = 2. Com k = 2, a separação é a mais clara, já que um dos grupos reúne os 191 pacientes da ilha isolada do UMAP e mais 48 pacientes da nuvem, mas essa divisão diz pouco sobre o que acontece dentro da nuvem maior. Com k = 4, a nuvem é dividida em três partes e a silhueta ainda sustenta essa divisão, o que deixa de acontecer de k = 5 em diante, quando ela cai para 0,172 ou menos. Por isso, o modelo segue com k = 4.
