@@ -685,3 +685,32 @@ plt.show()
 ```
 
 À esquerda, só os pacientes confiáveis estão coloridos, e os ambíguos aparecem em cinza nas regiões entre os grupos da nuvem maior. À direita, a floresta preenche essas regiões, e os pontos mais apagados, com menor probabilidade, ficam justamente onde dois grupos se encontram. O Basal quase não muda, já que praticamente todos os seus pacientes já eram confiáveis.
+
+# Os rótulos batem com a classificação oficial?
+
+Para conferir os grupos encontrados, os rótulos finais são comparados com o PAM50, a classificação oficial dos subtipos de câncer de mama, que não foi usada em nenhum momento da análise.
+
+```{python}
+# Classificação PAM50 oficial, disponível para parte dos pacientes
+pam50 = (
+    pd.read_csv("../../../data/brca_pam50.csv", index_col="paciente")["pam50"]
+    .dropna()
+)
+
+pam50_comparison = pd.crosstab(final_labels.loc[pam50.index], pam50)
+
+pam50_comparison
+```
+
+O PAM50 está disponível para 842 dos 1095 pacientes. O grupo Basal bate quase perfeitamente, com 135 dos 139 tumores Basal do PAM50. O grupo HER2 reúne 62 dos 67 tumores Her2, mas também recebe tumores luminais (13 LumA e 26 LumB). Já o Estromal e o Hormonal dividem os tumores luminais, o Estromal é quase todo LumA (240 de 272), enquanto o Hormonal mistura LumA e LumB em quantidades parecidas (168 e 150).
+
+Para resumir essa comparação em um número, é calculado o índice de Rand ajustado (ARI), que chega a 1 quando as duas divisões coincidem e fica perto de 0 quando a concordância não passa do acaso.
+
+```{python}
+# Índice de Rand ajustado entre a partição final e o PAM50
+ari = adjusted_rand_score(pam50, final_labels.loc[pam50.index])
+
+round(ari, 3)
+```
+
+O ARI de 0,40 mostra uma concordância moderada, bem acima do acaso, mas longe de uma coincidência total. Considerando que o K-means não recebeu nenhuma informação sobre os subtipos, o resultado é bom. A principal diferença está nos tumores luminais, pois em vez de separar LumA de LumB, o K-means separou primeiro o grupo Estromal, ou seja, a maior variação nesses dados nem sempre é a mesma que a classificação oficial usa.
