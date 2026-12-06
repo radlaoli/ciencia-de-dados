@@ -535,3 +535,153 @@ plt.show()
 ```
 
 A primeira pergunta da árvore é sobre o MLPH, o segundo gene do ranking da ANOVA, e só ela já separa quase todo o grupo Basal. Depois, o SFRP1 e o RERG dividem o restante entre Estromal, Hormonal e HER2. Dos genes usados pela árvore, só o ESR1 está no dicionário, então ela descreve os grupos sem depender dos marcadores escolhidos.
+
+# Dos clusters ao classificador
+
+## Uma margem de confiança
+
+Para separar os pacientes com rótulo mais seguro dos que ficam perto de uma fronteira, é calculada a razão entre a distância de cada paciente ao centroide do seu cluster e a distância ao segundo centroide mais próximo. Quanto mais perto de 1, mais o paciente está no meio de dois grupos, e o corte usado é 0,75.
+
+```{python}
+# Razão entre a distância ao centroide mais próximo e ao segundo mais próximo
+centroid_distances = np.sort(kmeans.transform(X_pca), axis=1)
+distance_ratio = pd.Series(
+    centroid_distances[:, 0] / centroid_distances[:, 1],
+    index=expr.index,
+    name="razao",
+)
+confident = distance_ratio < 0.75
+
+confident.value_counts()
+```
+
+Com esse corte, 642 pacientes ficam com rótulo confiável e 453 são considerados ambíguos, ou seja, cerca de 41% dos pacientes estão perto de uma fronteira entre clusters.
+
+```{python}
+# Distribuição da razão de distâncias, com o corte de 0,75
+fig, ax = plt.subplots(figsize=(9, 4))
+ax.hist(distance_ratio[confident], bins=np.arange(0, 1.02, 0.025), color="#1F4E79",
+        label="confiável (razão < 0,75)")
+ax.hist(distance_ratio[~confident], bins=np.arange(0, 1.02, 0.025), color="#DDDDDD",
+        label="ambíguo (razão ≥ 0,75)")
+ax.axvline(0.75, color="#DD8452", linestyle="--")
+ax.set(xlabel="Razão d1 / d2", ylabel="Pacientes")
+ax.legend()
+plt.tight_layout()
+plt.show()
+```
+
+No histograma não há um vale separando os dois tipos de paciente, e muitos ficam acima de 0,8, quase no meio de dois centroides. Isso combina com os grupos encostados no UMAP e mostra que o corte de 0,75 é uma escolha, e não uma divisão natural dos dados.
+
+```{python}
+# Pacientes confiáveis e ambíguos em cada rótulo
+confidence_by_label = (
+    pd.crosstab(labels, confident.map({True: "confiável", False: "ambíguo"}))
+    .assign(
+        fracao_confiavel=lambda df: (df["confiável"] / df.sum(axis=1)).round(2)
+    )
+)
+
+confidence_by_label
+```
+
+O Basal tem 95% dos pacientes com rótulo confiável, o que combina com ele ser o grupo mais isolado. Nos outros três, a fração fica entre 47% e 56%, então cerca de metade dos pacientes do Estromal, do Hormonal e do HER2 está perto de alguma fronteira.
+
+## Treinando o classificador
+
+Com os rótulos dos 642 pacientes confiáveis, é treinada uma floresta aleatória que usa a expressão dos 505 genes para prever o grupo de cada paciente. Antes de usar o modelo, o desempenho dele é medido com validação cruzada estratificada de 5 dobras.
+
+```{python}
+# Validação cruzada da floresta aleatória nos pacientes confiáveis
+X_confident = expr[confident]
+y_confident = labels[confident]
+
+forest = RandomForestClassifier(n_estimators=500, random_state=42)
+skfold = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+cv_accuracy = cross_val_score(forest, X_confident, y_confident, cv=skfold,
+                              scoring="accuracy")
+
+cv_accuracy.round(3)
+```
+
+A acurácia fica entre 97,7% e 100% nas cinco dobras, com média de 98,9%. O valor é bem alto porque os pacientes confiáveis são justamente os que estão longe das fronteiras, e os rótulos vieram dos mesmos genes que a floresta usa. Então o resultado mostra que a floresta consegue reproduzir o K-means nos casos mais claros, mas ainda não diz como ela se sai nos pacientes ambíguos.
+
+## Prevendo os pacientes ambíguos
+
+A floresta é ajustada com todos os pacientes confiáveis e usada para prever o grupo dos 453 ambíguos. Junto com a classe prevista, é guardada a maior probabilidade entre as classes, que serve como medida da confiança da previsão.
+
+```{python}
+# Ajuste final nos confiáveis e previsão dos ambíguos
+forest.fit(X_confident, y_confident)
+X_ambiguous = expr[~confident]
+
+ambiguous_predictions = pd.DataFrame(
+    {
+        "kmeans": labels[~confident],
+        "floresta": forest.predict(X_ambiguous),
+        "probabilidade": forest.predict_proba(X_ambiguous).max(axis=1),
+    },
+    index=X_ambiguous.index,
+)
+
+ambiguous_predictions.head()
+```
+
+A tabela mostra os 5 primeiros pacientes ambíguos, com o rótulo do K-means, o da floresta e a probabilidade. Em quatro deles os dois concordam, mas as probabilidades variam bastante, de 0,49 a 0,74, e um paciente que era HER2 no K-means foi classificado como Estromal pela floresta.
+
+```{python}
+# Concordância com o K-means e resumo das probabilidades nos ambíguos
+agreement = ambiguous_predictions["kmeans"] == ambiguous_predictions["floresta"]
+probabilities = ambiguous_predictions["probabilidade"]
+
+ambiguous_summary = pd.Series(
+    {
+        "concordância com o K-means": agreement.mean(),
+        "probabilidade mediana": probabilities.median(),
+        "fração com probabilidade < 0,5": (probabilities < 0.5).mean(),
+    }
+).round(3)
+
+ambiguous_summary
+```
+
+Nos ambíguos, a floresta concorda com o K-means em 77% dos casos. A discordância nos outros 23% não é necessariamente um erro, já que os dois modelos decidem de formas diferentes: o K-means pela distância nas 15 componentes e a floresta por regras aprendidas nos 505 genes a partir dos casos mais claros. A probabilidade mediana é de 0,60, e em 26,5% dos ambíguos nenhuma classe chega a 0,5, ou seja, a floresta também deixa claro quando está em dúvida.
+
+Por fim, os rótulos confiáveis do K-means são juntados às previsões da floresta para os ambíguos, e cada paciente recebe uma opacidade para o gráfico: 1 nos confiáveis e a probabilidade prevista nos ambíguos.
+
+```{python}
+# Rótulo final e opacidade de cada paciente
+final_labels = labels.where(confident, ambiguous_predictions["floresta"])
+point_alpha = (
+    pd.Series(1.0, index=expr.index)
+    .where(confident, ambiguous_predictions["probabilidade"])
+)
+```
+
+```{python}
+# UMAP antes (clusters com ambíguos em cinza) e depois (previsões da floresta)
+label_colors = {
+    "Hormonal": "#1F4E79",
+    "HER2": "#DD8452",
+    "Estromal": "#A1C9F4",
+    "Basal": "#333333",
+}
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 5), sharex=True, sharey=True)
+ambiguous_points = embedding[~confident]
+axes[0].scatter(ambiguous_points["UMAP1"], ambiguous_points["UMAP2"],
+                color="#DDDDDD", s=8, label="Ambíguo")
+for label, color in label_colors.items():
+    members = embedding[confident & (labels == label)]
+    axes[0].scatter(members["UMAP1"], members["UMAP2"], color=color, s=8, label=label)
+    predicted = final_labels == label
+    axes[1].scatter(embedding.loc[predicted, "UMAP1"], embedding.loc[predicted, "UMAP2"],
+                    color=color, s=8, alpha=point_alpha[predicted], label=label)
+axes[0].set(title="Antes: pseudo-rótulos confiáveis", xlabel="UMAP1", ylabel="UMAP2")
+axes[1].set(title="Depois: floresta preenche as fronteiras", xlabel="UMAP1")
+axes[0].legend(markerscale=3, loc="lower left")
+plt.tight_layout()
+plt.show()
+```
+
+À esquerda, só os pacientes confiáveis estão coloridos, e os ambíguos aparecem em cinza nas regiões entre os grupos da nuvem maior. À direita, a floresta preenche essas regiões, e os pontos mais apagados, com menor probabilidade, ficam justamente onde dois grupos se encontram. O Basal quase não muda, já que praticamente todos os seus pacientes já eram confiáveis.
