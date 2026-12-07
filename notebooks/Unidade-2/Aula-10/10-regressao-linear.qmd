@@ -306,3 +306,185 @@ coef_range
 ```
 
 A tabela confirma o que aparece no gráfico. Com os 16.512 bairros, a inclinação varia só de 0,4169 a 0,4212 entre as dobras, e o intercepto de 0,4373 a 0,4547. Com 100 bairros, a inclinação vai de 0,3999 a 0,4991, e o intercepto muda bastante, de 0,0258 a 0,5068. Ou seja, com a base completa os coeficientes do M1 são estáveis e podem ser interpretados com confiança, enquanto com poucos bairros eles mudam bastante de uma amostra para outra.
+
+# Regressão linear múltipla
+
+## O M2 nas mesmas dobras
+
+O M2 usa seis atributos e é avaliado nas mesmas cinco dobras do M1, para que os dois sejam comparados nos mesmos bairros.
+
+```{python}
+# M2: seis atributos, avaliados nas mesmas cinco dobras do M1
+features_m2 = ["MedInc", "HouseAge", "AveRooms", "AveBedrms", "Population", "AveOccup"]
+
+cv_m2 = cross_validate(LinearRegression(), X_train[features_m2], y_train, cv=kfold,
+                       scoring=scoring, return_train_score=True)
+
+comparison = pd.DataFrame(
+    {
+        "M1_r2": cv_m1["test_r2"],
+        "M2_r2": cv_m2["test_r2"],
+        "M1_rmse": -cv_m1["test_rmse"],
+        "M2_rmse": -cv_m2["test_rmse"],
+    },
+    index=pd.RangeIndex(1, 6, name="dobra"),
+)
+```
+
+```{python}
+# Média e desvio-padrão de M1 e M2 nas cinco dobras
+comparison_summary = (
+    comparison
+    .agg(["mean", "std"])
+    .round(4)
+)
+
+comparison_summary
+```
+
+Em média, o M2 tem R² de validação de 0,5439, contra 0,4769 do M1, e o RMSE cai de 0,8361 para 0,7807. Ou seja, acrescentar as características das casas e a densidade dos bairros reduz o erro em bairros que ficaram fora do ajuste. Os desvios-padrão continuam pequenos perto dessa diferença, então o ganho não parece depender da divisão das dobras.
+
+```{python}
+# Desempenho pareado de M1 e M2 em cada dobra
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+
+for ax, metric, label in zip(axes, ["r2", "rmse"],
+                             ["R² na validação", "RMSE na validação (US$ 100 mil)"]):
+    values = comparison[[f"M1_{metric}", f"M2_{metric}"]]
+    for _, row in values.iterrows():
+        ax.plot([0, 1], row.to_numpy(), color="#A1C9F4", marker="o", zorder=2)
+    ax.scatter([0, 1], values.mean(), color="#DD8452", s=120, zorder=3, label="média")
+    ax.set(xticks=[0, 1], xticklabels=["M1", "M2"], xlim=(-0.3, 1.3), ylabel=label)
+axes[0].legend(loc="upper left")
+plt.tight_layout()
+plt.show()
+```
+
+Todas as linhas sobem no R² e descem no RMSE, então o M2 é melhor que o M1 em cada uma das cinco dobras, e não só na média. As linhas são quase paralelas, ou seja, a dobra mais difícil para um modelo também é a mais difícil para o outro, e o ganho se repete em todas.
+
+## Lendo os coeficientes
+
+```{python}
+# Coeficientes do M2 em unidades originais e padronizadas
+m2 = LinearRegression().fit(X_train[features_m2], y_train)
+m2_scaled = make_pipeline(StandardScaler(), LinearRegression()).fit(
+    X_train[features_m2], y_train
+)
+
+coefficients = (
+    pd.DataFrame(
+        {
+            "original": m2.coef_,
+            "padronizado": m2_scaled[-1].coef_,
+            "correlacao_com_y": X_train[features_m2].corrwith(y_train),
+        },
+        index=features_m2,
+    )
+    .round(4)
+)
+
+coefficients
+```
+
+Cada coeficiente agora indica a associação de um atributo com o valor mantendo os outros cinco fixos. A renda continua sendo o atributo de maior peso: entre bairros iguais nos demais atributos, US$ 10 mil a mais de renda estão associados a 0,5462 a mais no valor, e na escala padronizada o coeficiente dela é 1,04, o maior da tabela. `Population` aparece com coeficiente 0 na escala original apenas porque uma pessoa a mais é uma mudança muito pequena, e na escala padronizada o efeito é pequeno mas não nulo (0,0263). Por isso, os tamanhos só podem ser comparados na coluna padronizada. O que mais chama atenção é `AveRooms`, que tem coeficiente negativo (-0,2239) mesmo tendo correlação positiva com o valor (0,1585), enquanto `AveBedrms` faz o caminho contrário, correlação levemente negativa e coeficiente positivo alto.
+
+```{python}
+# Coeficiente de AveRooms em três especificações diferentes
+specs = {
+    "só AveRooms": ["AveRooms"],
+    "AveRooms + MedInc": ["AveRooms", "MedInc"],
+    "M2 (seis atributos)": features_m2,
+}
+
+for name, cols in specs.items():
+    coefs = pd.Series(LinearRegression().fit(X_train[cols], y_train).coef_, index=cols)
+    print(f"{name:<20} β(AveRooms) = {coefs['AveRooms']:+.4f}")
+
+rooms_corr = X_train[["AveBedrms", "MedInc"]].corrwith(X_train["AveRooms"])
+
+print(f"\nCorrelação AveRooms × AveBedrms = {rooms_corr['AveBedrms']:.2f}")
+print(f"Correlação AveRooms × MedInc    = {rooms_corr['MedInc']:.2f}")
+```
+
+Sozinho, `AveRooms` tem coeficiente positivo (+0,0768), mas ele fica negativo (-0,0402) assim que a renda entra no modelo. Como os cômodos têm correlação de 0,34 com a renda, parte do efeito que parecia ser dos cômodos era, na verdade, da renda dos bairros onde ficam as casas maiores. No M2 o coeficiente cai ainda mais (-0,2239), porque cômodos e quartos têm correlação de 0,84 e quase sempre crescem juntos, então o modelo divide o efeito entre os dois de forma instável, com um negativo e o outro positivo. Logo, isso não atrapalha as previsões, mas os coeficientes individuais desses dois atributos não devem ser lidos isoladamente.
+
+## Diagnóstico pelos resíduos
+
+Cada bairro do treino recebe a previsão do modelo ajustado nas outras quatro dobras, para que os resíduos venham de bairros que o modelo não viu.
+
+```{python}
+# Previsões fora da dobra para todo o conjunto de treino
+oof_m2 = cross_val_predict(LinearRegression(), X_train[features_m2], y_train, cv=kfold)
+residuals_m2 = y_train - oof_m2
+
+print(f"Previsões negativas: {(oof_m2 < 0).sum()} · "
+      f"acima de 5,0: {(oof_m2 > 5).sum()} · máxima: {oof_m2.max():.2f}")
+```
+
+O M2 faz previsões que não fazem sentido para os dados: 7 bairros recebem valor negativo e 185 ficam acima de 5,0, com máximo de 8,01, mesmo que nenhum bairro real passe desse teto. Isso acontece porque a regressão linear não tem limites, e a reta continua subindo ou descendo para combinações extremas de atributos.
+
+```{python}
+# Valor real versus previsto e resíduos versus previsto
+fig, axes = plt.subplots(1, 2, figsize=(13, 4.8))
+
+axes[0].scatter(y_train, oof_m2, color="#1F4E79", alpha=0.08, s=6)
+axes[0].plot([0, 5], [0, 5], color="#DD8452", linestyle="--", linewidth=2,
+             label="previsão perfeita")
+axes[0].set(xlabel="Valor real (US$ 100 mil)", ylabel="Valor previsto (US$ 100 mil)",
+            ylim=(-1, 8))
+axes[0].legend(loc="upper left")
+
+axes[1].scatter(oof_m2, residuals_m2, color="#1F4E79", alpha=0.08, s=6)
+axes[1].axhline(0, color="#DD8452", linestyle="--", linewidth=2)
+predicted_grid = np.linspace(-1, 8, 100)
+axes[1].plot(predicted_grid, 5 - predicted_grid, color="#333333", linestyle=":",
+             linewidth=1.5,
+             label="bairros no teto: resíduo = 5 − previsto")
+axes[1].set(xlabel="Valor previsto (US$ 100 mil)", ylabel="Resíduo (US$ 100 mil)",
+            xlim=(-1, 8), ylim=(-5, 5))
+axes[1].legend(loc="lower left")
+
+plt.tight_layout()
+plt.show()
+```
+
+Os bairros no teto formam uma coluna vertical no 5,0 do painel da esquerda e a faixa diagonal pontilhada no da direita, já que o modelo não sabe que esses valores foram cortados. Além disso, as previsões são puxadas para o meio (os bairros baratos ficam acima da linha de previsão perfeita e os caros abaixo), e a nuvem de resíduos se alarga conforme o valor previsto aumenta. Ou seja, o M2 erra mais nos bairros caros e o teto distorce o ajuste, o que mostra onde ainda há espaço para melhorar o modelo.
+
+## A avaliação final no teste cego
+
+Com o M2 escolhido, os dois modelos são reajustados com todo o treino e avaliados uma única vez no teste cego.
+
+```{python}
+# Ajuste final no conjunto de treino inteiro e previsões no teste cego
+final_models = {"M1": (["MedInc"], cv_m1), "M2": (features_m2, cv_m2)}
+
+test_predictions = {
+    name: LinearRegression().fit(X_train[cols], y_train).predict(X_test[cols])
+    for name, (cols, _) in final_models.items()
+}
+```
+
+```{python}
+# Desempenho na validação cruzada e no teste cego, lado a lado
+final_results = (
+    pd.DataFrame(
+        {
+            name: {
+                "R² (CV)": cv["test_r2"].mean(),
+                "R² (teste)": r2_score(y_test, test_predictions[name]),
+                "RMSE (CV)": -cv["test_rmse"].mean(),
+                "RMSE (teste)": root_mean_squared_error(y_test, test_predictions[name]),
+                "MAE (teste)": mean_absolute_error(y_test, test_predictions[name]),
+            }
+            for name, (_, cv) in final_models.items()
+        }
+    )
+    .T
+    .rename_axis("modelo")
+    .round(4)
+)
+
+final_results
+```
+
+No teste cego, o M2 continua melhor que o M1, com R² de 0,5099 contra 0,4589 e MAE de 0,5792 contra 0,6299, ou seja, um erro típico de cerca de US$ 58 mil por bairro. Os dois modelos ficam um pouco piores no teste do que na validação cruzada (o R² do M2 cai de 0,5439 para 0,5099), mas a diferença é pequena e a ordem entre eles se mantém. Logo, o ganho do M2 observado nas dobras se confirma em bairros que nunca participaram de nenhuma decisão.
