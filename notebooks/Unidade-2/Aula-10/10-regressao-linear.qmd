@@ -191,3 +191,118 @@ fit_metrics
 ```
 
 O M1 erra menos que a referência nas três métricas. O MAE cai de 0,9139 para 0,6250, ou seja, o erro típico passa de cerca de US$ 91 mil para US$ 62 mil, e o RMSE cai de 1,1562 para 0,8361. O R² da referência é 0, já que ela é o próprio ponto de comparação, e o do M1 é 0,477, logo, só a renda já explica quase metade da variação do valor das casas. Esses números, porém, foram calculados nos mesmos dados usados no ajuste.
+
+# Por que o erro de treino engana
+
+## Validação cruzada com 5 dobras
+
+```{python}
+# Esquema do protocolo: teste cego e cinco rodadas de validação cruzada
+fig, ax = plt.subplots(figsize=(10, 3.2))
+for k in range(5):
+    for j in range(5):
+        ax.barh(k, 0.16, left=j * 0.16, color="#DD8452" if j == k else "#A1C9F4",
+                edgecolor="white", linewidth=2)
+    ax.barh(k, 0.2, left=0.8, color="#DDDDDD", edgecolor="white", linewidth=2)
+ax.text(0.9, -0.75, "teste cego (20%)", ha="center", color="#333333")
+ax.text(0.4, -0.75, "treino (80%)", ha="center", color="#333333")
+ax.set(yticks=range(5), yticklabels=[f"Rodada {k + 1}" for k in range(5)],
+       xticks=[], ylim=(4.6, -1.1))
+ax.legend(handles=[Patch(color="#A1C9F4", label="ajuste"),
+                   Patch(color="#DD8452", label="validação"),
+                   Patch(color="#DDDDDD", label="intocado")],
+          loc="upper left", bbox_to_anchor=(1.01, 1))
+ax.grid(False)
+plt.tight_layout()
+plt.show()
+```
+
+O esquema mostra como o treino é dividido em cinco partes, e em cada rodada uma delas fica de fora para validar enquanto as outras quatro ajustam o modelo. Assim, cada bairro do treino é usado uma vez na validação, e o teste cego continua fora de todas as rodadas.
+
+```{python}
+# Validação cruzada com 5 dobras para o M1
+kfold = KFold(n_splits=5, shuffle=True, random_state=42)
+scoring = {"rmse": "neg_root_mean_squared_error", "r2": "r2"}
+
+cv_m1 = cross_validate(LinearRegression(), X_train[["MedInc"]], y_train, cv=kfold,
+                       scoring=scoring, return_train_score=True)
+
+folds_m1 = pd.DataFrame(
+    {
+        "r2_treino": cv_m1["train_r2"],
+        "r2_validacao": cv_m1["test_r2"],
+        "rmse_validacao": -cv_m1["test_rmse"],
+    },
+    index=pd.RangeIndex(1, 6, name="dobra"),
+)
+
+folds_m1.round(4)
+```
+
+Em todas as dobras, o R² de validação fica muito próximo do R² de treino, entre 0,4659 e 0,4995, e o RMSE de validação fica entre 0,8170 e 0,8525. Ou seja, o M1 erra praticamente o mesmo nos bairros que ficaram de fora e nos que foram usados no ajuste.
+
+```{python}
+# Média e desvio-padrão das métricas nas cinco dobras
+summary_m1 = (
+    folds_m1
+    .agg(["mean", "std"])
+    .round(4)
+)
+
+summary_m1
+```
+
+Na média das cinco dobras, o R² de treino e o de validação são praticamente iguais (0,4770 e 0,4769), e o RMSE de validação é 0,8361, o mesmo valor obtido nos dados de ajuste. Logo, o erro de treino do M1 não estava otimista, uma reta com um só atributo e milhares de bairros não tem flexibilidade para decorar os dados. O desvio-padrão também é pequeno (0,0130 no R² de validação), então o resultado quase não depende de quais bairros caíram em cada dobra.
+
+## Estabilidade dos coeficientes nas dobras
+
+Em cada base, uma reta é ajustada nas dobras de ajuste de cada rodada, uma vez com todos os bairros do treino e outra com só 100 bairros sorteados.
+
+```{python}
+# Cinco retas de treino em cada base: todos os bairros e apenas 100 bairros
+bases = {"16.512 bairros": train, "100 bairros": train.sample(100, random_state=0)}
+
+fold_models = {
+    label: cross_validate(LinearRegression(), data[["MedInc"]], data["MedHouseVal"],
+                          cv=kfold, return_estimator=True)["estimator"]
+    for label, data in bases.items()
+}
+```
+
+```{python}
+# Uma reta por dobra, desenhada sobre cada base
+income_grid = pd.DataFrame({"MedInc": np.linspace(0, 15, 100)})
+
+fig, axes = plt.subplots(1, 2, figsize=(13, 4.5), sharey=True)
+for ax, (label, data) in zip(axes, bases.items()):
+    ax.scatter(data["MedInc"], data["MedHouseVal"], color="#DDDDDD", s=4)
+    for fold_model in fold_models[label]:
+        ax.plot(income_grid["MedInc"], fold_model.predict(income_grid), linewidth=1.8)
+    ax.set(title=f"Cinco retas de treino: {label}", xlabel="Renda mediana (US$ 10 mil)",
+           xlim=(0, 15), ylim=(0, 7))
+axes[0].set_ylabel("Valor mediano (US$ 100 mil)")
+plt.tight_layout()
+plt.show()
+```
+
+Com todos os bairros, as cinco retas ficam praticamente sobrepostas, parecendo uma só. Com apenas 100 bairros, as retas já se separam, uma delas fica bem diferente das outras, e a diferença cresce nas rendas altas, onde quase não há dados. Logo, quanto menos dados, mais o modelo depende de quais bairros entraram no ajuste.
+
+```{python}
+# Menor e maior coeficiente entre as cinco dobras de cada base
+coef_range = (
+    pd.DataFrame(
+        [
+            {"base": label, "beta_0": model.intercept_, "beta_1": model.coef_[0]}
+            for label, models in fold_models.items()
+            for model in models
+        ]
+    )
+    .groupby("base")[["beta_0", "beta_1"]]
+    .agg(["min", "max"])
+    .round(4)
+)
+
+coef_range
+```
+
+A tabela confirma o que aparece no gráfico. Com os 16.512 bairros, a inclinação varia só de 0,4169 a 0,4212 entre as dobras, e o intercepto de 0,4373 a 0,4547. Com 100 bairros, a inclinação vai de 0,3999 a 0,4991, e o intercepto muda bastante, de 0,0258 a 0,5068. Ou seja, com a base completa os coeficientes do M1 são estáveis e podem ser interpretados com confiança, enquanto com poucos bairros eles mudam bastante de uma amostra para outra.
