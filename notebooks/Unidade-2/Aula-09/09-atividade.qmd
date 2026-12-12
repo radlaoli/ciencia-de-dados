@@ -13,14 +13,12 @@ sns.set_theme(style="whitegrid", palette="colorblind")
 ```
 
 ```{python}
-# Base mtcars
 mtcars = pd.read_csv("../../../data/mtcars.csv")
 
 mtcars.head()
 ```
 
 ```{python}
-# Base de pinguins da Aula 8
 pinguins = pd.read_csv("../../../data/penguins.csv")
 
 pinguins.head()
@@ -29,7 +27,6 @@ pinguins.head()
 ## Funções úteis
 
 ```{python}
-# Resume o resultado de um teste em uma linha legível
 def report(name, result, stat="estatística"):
     parts = [f"{stat} = {result.statistic:.3f}"]
     if hasattr(result, "df"):
@@ -40,7 +37,6 @@ def report(name, result, stat="estatística"):
 ```
 
 ```{python}
-# Postos, U, z e p-valor pela aproximação normal
 def mann_whitney_steps(a, b):
     values = pd.Series(list(a) + list(b))
     ranks = values.rank(method="average")
@@ -73,10 +69,9 @@ escalas = {
 }
 ```
 
-Os mesmos pacientes da aula, agora em três escalas: dias, horas (dias × 24) e o log dos dias.
+Os mesmos pacientes da aula, agora em três escalas com dias, horas e o log dos dias.
 
 ```{python}
-# Média, desvio-padrão e mediana de cada tratamento nas três escalas
 (
     pd.DataFrame(
         {
@@ -98,7 +93,7 @@ Os mesmos pacientes da aula, agora em três escalas: dias, horas (dias × 24) e 
 
 Em horas, todas as medidas são as de dias multiplicadas por 24, então a relação entre A e B continua a mesma, a média de A segue bem acima da de B por causa do paciente de 120 dias.
 
-No log, o paciente de 120 dias fica bem mais perto dos outros, e a média de A (1,42) fica até abaixo da de B (1,80). Mesmo assim, o desvio-padrão de A (1,45) continua bem maior que o de B (0,27), porque o log também espalha os tempos mais curtos de A, como o paciente de 1 dia.
+No log, o paciente de 120 dias fica bem mais perto dos outros, e a média de A fica até abaixo da de B. Mesmo assim, o desvio-padrão de A (1,45) continua bem maior que o de B (0,27), porque o log também espalha os tempos mais curtos de A, como o paciente de 1 dia.
 
 ```{python}
 # Welch e Mann-Whitney nas três escalas
@@ -118,12 +113,11 @@ pd.DataFrame(resultados).T.round(4)
 
 Em horas, nenhum dos dois testes muda. O t de Welch continua 0,767 com p = 0,4679, porque multiplicar tudo por 24 multiplica a diferença de médias e o erro-padrão pelo mesmo número, e a razão entre eles fica igual.
 
-No log, o Welch muda: o t troca de sinal (-0,731), já que agora a média de A é menor, e o p vai para 0,4868. Continua sem rejeitar H₀, porque a variância de A ainda é grande.
+No log, o Welch muda, o t troca de sinal (-0,731), já que agora a média de A é menor, e o p vai para 0,4868. Continua sem rejeitar H₀, porque a variância de A ainda é grande.
 
 O Mann-Whitney dá exatamente o mesmo resultado nas três escalas, U = 10,5 e p = 0,0265.
 
 ```{python}
-# Postos dos 16 pacientes em cada escala
 postos = pd.DataFrame(
     {
         nome: pd.Series(np.concatenate([a, b])).rank()
@@ -145,7 +139,6 @@ Os postos são idênticos nas três escalas, e por isso W, U, Z e δ também sã
 ## 2. Use `mann_whitney_steps` para comparar a massa corporal de pinguins machos e fêmeas da espécie Adelie (Aula 8). Compare o p-valor com o do teste de Welch e o δ de Cliff com a diferença de médias.
 
 ```{python}
-# Pinguins Adelie com sexo e massa registrados
 adelie = (
     pinguins
     .loc[pinguins["species"] == "Adelie"]
@@ -164,7 +157,7 @@ femeas = adelie.loc[adelie["sex"] == "female", "body_mass"]
 )
 ```
 
-São 73 machos e 73 fêmeas. Os machos pesam em média 4.043 g e as fêmeas 3.369 g, e a mediana fica bem perto da média nos dois grupos, então as distribuições parecem simétricas.
+São 73 machos e 73 fêmeas. Os machos pesam em média 4.043 g e as fêmeas 3.369 g, e a mediana fica bem perto da média nos dois grupos, então as distribuições parecem simétricas
 
 ```{python}
 # Massa corporal de machos e fêmeas Adelie
@@ -190,7 +183,8 @@ report("Mann-Whitney", stats.mannwhitneyu(machos, femeas, method="asymptotic"), 
 report("t de Welch", stats.ttest_ind(machos, femeas, equal_var=False), stat="t")
 ```
 
-Os dois testes rejeitam H₀ com p < 0,001, os machos Adelie são mais pesados que as fêmeas. Diferente do hospital e do teste A/B, aqui não há valor extremo, então o Welch e o Mann-Whitney chegam à mesma conclusão.
+Pela soma dos postos, U = 5.018,5 e Z = 9,22, muito longe do centro da distribuição sob H₀. Os dois testes rejeitam H₀ com p < 0,001, os machos Adelie são mais pesados que as fêmeas. 
+Aqui não há valor extremo, então o Welch e o Mann-Whitney chegam à mesma conclusão.
 
 ```{python}
 pd.Series(
@@ -208,7 +202,6 @@ A diferença de médias diz quanto os machos pesam a mais, cerca de 675 g, na un
 ## 3. No `mtcars`, compare Pearson e Spearman entre o peso (`wt`) e o consumo (`mpg`). Os coeficientes divergem tanto quanto no caso 2? O que isso indica sobre a forma da relação?
 
 ```{python}
-# Pearson e Spearman para o peso e, como no caso 2, para a potência
 for variavel in ["wt", "hp"]:
     report(f"Pearson {variavel} × mpg", stats.pearsonr(mtcars[variavel], mtcars["mpg"]), stat="r")
     report(f"Spearman {variavel} × mpg", stats.spearmanr(mtcars[variavel], mtcars["mpg"]), stat="ρ")
@@ -217,7 +210,6 @@ for variavel in ["wt", "hp"]:
 Para o peso, o Pearson deu -0,868 e o Spearman -0,886, os dois com p < 0,001, carros mais pesados fazem menos milhas por galão. A diferença entre os coeficientes é de só 0,02, enquanto na potência (caso 2) ela foi de cerca de 0,12 (-0,776 contra -0,895).
 
 ```{python}
-# Dispersão dos valores e dos postos, com a reta de mínimos quadrados
 ranks_wt = mtcars["wt"].rank()
 ranks_mpg = mtcars["mpg"].rank()
 
