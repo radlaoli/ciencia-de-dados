@@ -66,11 +66,11 @@ sns.set_theme(style="whitegrid", palette="colorblind")
 ```{python}
 
 # Carrega as cinco bases
-mtcars = pd.read_csv("mtcars/data/mtcars.csv")
-penguins = pd.read_csv("penguins/data/penguins.csv")
-sleep = pd.read_csv("sleep/data/sleep.csv")
-iris = pd.read_csv("iris/data/iris.csv")
-titanic = pd.read_csv("titanic/data/titanic.csv")
+mtcars = pd.read_csv("../../../data/mtcars.csv")
+penguins = pd.read_csv("../../../data/penguins.csv")
+sleep = pd.read_csv("../../../data/sleep.csv")
+iris = pd.read_csv("../../../data/iris.csv")
+titanic = pd.read_csv("../../../data/titanic.csv")
 
 ```
 

@@ -16,7 +16,7 @@ sns.set_theme(style="whitegrid", palette="colorblind")
 
 ```{python}
 # Base mtcars
-mtcars = pd.read_csv("../../data/mtcars.csv")
+mtcars = pd.read_csv("../../../data/mtcars.csv")
 
 mtcars.head()
 ```
@@ -34,7 +34,7 @@ nomes_colunas = {
 }
 
 imoveis = (
-    pd.read_csv("../../data/imoveis_sao_paulo.csv")
+    pd.read_csv("../../../data/imoveis_sao_paulo.csv")
     .rename(columns=nomes_colunas)
     .drop_duplicates()
     .reset_index(drop=True)

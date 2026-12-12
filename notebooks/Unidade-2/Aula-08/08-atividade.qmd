@@ -13,9 +13,9 @@ sns.set_theme(style="whitegrid", palette="colorblind")
 ```
 
 ```{python}
-iris = pd.read_csv("../../data/iris.csv")
-pinguins = pd.read_csv("../../data/penguins.csv")
-titanic = pd.read_csv("../../data/titanic.csv")
+iris = pd.read_csv("../../../data/iris.csv")
+pinguins = pd.read_csv("../../../data/penguins.csv")
+titanic = pd.read_csv("../../../data/titanic.csv")
 ```
 
 ## Funções úteis
