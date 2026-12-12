@@ -3,6 +3,17 @@
 - **Nome:** Radla Oliveira Araújo dos Santos
 - **Matrícula:** 20250037329
 
+## Como rodar
+
+Requer o [uv](https://docs.astral.sh/uv/) e o [Quarto](https://quarto.org/).
+
+```bash
+git clone https://github.com/radlaoli/ciencia-de-dados.git
+cd ciencia-de-dados
+uv sync
+uv run quarto render notebooks/Unidade-2/Aula-10/10-regressao-linear.qmd
+```
+
 ## Sumário
 
 ### Unidade 2 - Aulas
