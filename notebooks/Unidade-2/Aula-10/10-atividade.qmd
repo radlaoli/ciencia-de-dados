@@ -1,0 +1,270 @@
+# Para casa da Aula 10
+
+## Preparando o Ambiente
+
+```{python}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
+from sklearn.model_selection import KFold, cross_validate, train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
+
+sns.set_theme(style="whitegrid", palette="colorblind")
+```
+
+```{python}
+housing = pd.read_csv("../../../data/california_housing.csv")
+
+X = housing.drop(columns="MedHouseVal")
+y = housing["MedHouseVal"]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.20, random_state=42
+)
+```
+
+```{python}
+kfold = KFold(n_splits=5, shuffle=True, random_state=42)
+scoring = {"rmse": "neg_root_mean_squared_error", "r2": "r2"}
+
+features_m1 = ["MedInc"]
+features_m2 = ["MedInc", "HouseAge", "AveRooms", "AveBedrms", "Population", "AveOccup"]
+```
+
+## Funções úteis
+
+```{python}
+def valida(modelo, cols):
+    return cross_validate(modelo, X_train[cols], y_train, cv=kfold,
+                          scoring=scoring, return_train_score=True)
+
+
+def resume(cvs):
+    return (
+        pd.DataFrame(
+            {
+                nome: {
+                    "R² treino": cv["train_r2"].mean(),
+                    "R² validação": cv["test_r2"].mean(),
+                    "dp R² validação": pd.Series(cv["test_r2"]).std(),
+                    "RMSE validação": -cv["test_rmse"].mean(),
+                }
+                for nome, cv in cvs.items()
+            }
+        )
+        .T
+        .round(4)
+    )
+```
+
+```{python}
+cvs = {
+    "M1": valida(LinearRegression(), features_m1),
+    "M2": valida(LinearRegression(), features_m2),
+}
+
+resume(cvs)
+```
+
+## 1. Transforme os atributos do M2: aplique o log a `Population`, `AveOccup` e `AveRooms` e troque `AveBedrms` pela razão entre quartos e cômodos (`AveBedrms / AveRooms`). Repita a validação cruzada nas mesmas cinco dobras. As métricas melhoram? Os coeficientes ficam mais fáceis de interpretar agora que o par cômodos/quartos não é mais colinear?
+
+```{python}
+(
+    X_train[["Population", "AveOccup", "AveRooms"]]
+    .agg(["min", "median", "max", "skew"])
+    .round(2)
+)
+```
+
+As três colunas têm assimetria muito forte, com máximos bem longe da mediana, como já tinha aparecido no resumo da base na aula. O mínimo de todas é maior que zero, então dá para aplicar o log direto.
+
+```{python}
+def transforma(df):
+    return (
+        df
+        .assign(
+            Population=np.log(df["Population"]),
+            AveOccup=np.log(df["AveOccup"]),
+            BedrmsRatio=df["AveBedrms"] / df["AveRooms"],
+            AveRooms=np.log(df["AveRooms"]),
+        )
+        .drop(columns="AveBedrms")
+    )
+```
+
+A razão é calculada antes do log de `AveRooms`, para usar o número de cômodos original.
+
+```{python}
+m2_transformado = make_pipeline(FunctionTransformer(transforma), LinearRegression())
+
+cvs["M2 transformado"] = valida(m2_transformado, features_m2)
+
+resume(cvs)
+```
+
+As métricas melhoram. O R² de validação sobe de 0,5439 no M2 para 0,6057, e o RMSE cai de 0,7807 para 0,7257, usando exatamente os mesmos seis atributos, só que em outra escala. O R² de treino e o de validação continuam praticamente iguais, então o ganho não vem de sobreajuste.
+
+```{python}
+X_train_t = transforma(X_train[features_m2])
+
+pd.Series(
+    {
+        "AveRooms × AveBedrms (M2)": X_train["AveRooms"].corr(X_train["AveBedrms"]),
+        "log(AveRooms) × BedrmsRatio": X_train_t["AveRooms"].corr(X_train_t["BedrmsRatio"]),
+        "MedInc × log(AveRooms)": X_train_t["MedInc"].corr(X_train_t["AveRooms"]),
+        "MedInc × BedrmsRatio": X_train_t["MedInc"].corr(X_train_t["BedrmsRatio"]),
+    },
+    name="correlação",
+).round(2).to_frame()
+```
+
+A correlação entre o par não sumiu, só mudou de sinal. Antes cômodos e quartos cresciam juntos (0,84), e agora o log dos cômodos e a razão de quartos andam em sentidos opostos (-0,79), já que casas com mais cômodos têm proporcionalmente menos quartos.
+
+ Os dois ainda têm correlação forte com a renda
+
+```{python}
+m2_t = LinearRegression().fit(X_train_t, y_train)
+m2_t_scaled = make_pipeline(StandardScaler(), LinearRegression()).fit(X_train_t, y_train)
+
+(
+    pd.DataFrame(
+        {
+            "original": m2_t.coef_,
+            "padronizado": m2_t_scaled[-1].coef_,
+            "correlacao_com_y": X_train_t.corrwith(y_train),
+        },
+        index=X_train_t.columns,
+    )
+    .round(4)
+)
+```
+
+Alguns coeficientes ficam mais fáceis de ler. `AveOccup` agora é negativo e tem o mesmo sinal da correlação, ou seja, bairros com mais moradores por domicílio tendem a valer menos, e o coeficiente de `AveRooms` fica praticamente zero (-0,0089 na escala padronizada), em vez dos -0,2239 do M2. A renda continua sendo o atributo de maior peso (0,98 padronizado).
+
+Mas a inversão de sinal não desaparece totalmente. A razão de quartos tem correlação negativa com o valor (-0,26) e coeficiente positivo (0,25), porque ela ainda divide informação com a renda e com os cômodos. Logo, a interpretação melhora em parte, mas esses coeficientes ainda não devem ser lidos isoladamente.
+
+## 2. Construa o M3, acrescentando `Latitude` e `Longitude` ao M2 original, e avalie-o nas mesmas cinco dobras. O ganho em relação ao M2 é maior ou menor que o do M2 em relação ao M1? Por que a localização ajudaria a prever o valor das casas?
+
+```{python}
+features_m3 = features_m2 + ["Latitude", "Longitude"]
+
+cvs["M3"] = valida(LinearRegression(), features_m3)
+
+resume(cvs).loc[["M1", "M2", "M3"]]
+```
+
+```{python}
+r2_validacao = resume(cvs)["R² validação"]
+
+pd.Series(
+    {
+        "M1 → M2": r2_validacao["M2"] - r2_validacao["M1"],
+        "M2 → M3": r2_validacao["M3"] - r2_validacao["M2"],
+    },
+    name="ganho no R² de validação",
+).round(4).to_frame()
+```
+
+O M3 chega a R² de validação de 0,6115 e RMSE de 0,7205. O ganho em relação ao M2 (0,0676) é praticamente igual ao do M2 em relação ao M1 (0,0670), só um pouco maior. Ou seja, as duas colunas de localização sozinhas ajudam tanto quanto as cinco características das casas e dos bairros que entraram no M2.
+
+```{python}
+fig, ax = plt.subplots(figsize=(7, 6))
+pontos = ax.scatter(X_train["Longitude"], X_train["Latitude"], c=y_train,
+                    cmap="viridis", s=4, alpha=.6)
+fig.colorbar(pontos, ax=ax, label="Valor mediano das casas (US$ 100 mil)")
+ax.set(xlabel="Longitude", ylabel="Latitude")
+plt.tight_layout()
+plt.show()
+```
+
+Os bairros mais caros ficam no litoral, principalmente nas regiões de São Francisco e Los Angeles, e o valor cai à medida que se vai para o interior. A localização carrega coisas que os outros atributos não medem, como proximidade do mar, dos centros urbanos e dos empregos, e por isso ajuda tanto a prever o valor.
+
+## 3. Combine as duas ideias: ajuste o M3 com os atributos transformados do item 1. O ganho é a soma dos dois anteriores, ou um pouco mais, ou um pouco menos? Lembre-se de aplicar as mesmas transformações ao teste cego, e use um `Pipeline` com `FunctionTransformer` para que isso aconteça dentro de cada dobra.
+
+```{python}
+m3_transformado = make_pipeline(FunctionTransformer(transforma), LinearRegression())
+
+cvs["M3 transformado"] = valida(m3_transformado, features_m3)
+
+resume(cvs)
+```
+
+```{python}
+r2_validacao = resume(cvs)["R² validação"]
+
+pd.Series(
+    {
+        "transformação (M2 → M2 transformado)": r2_validacao["M2 transformado"] - r2_validacao["M2"],
+        "localização (M2 → M3)": r2_validacao["M3"] - r2_validacao["M2"],
+        "soma dos dois": (r2_validacao["M2 transformado"] - r2_validacao["M2"])
+                         + (r2_validacao["M3"] - r2_validacao["M2"]),
+        "combinado (M2 → M3 transformado)": r2_validacao["M3 transformado"] - r2_validacao["M2"],
+    },
+    name="ganho no R² de validação",
+).round(4).to_frame()
+```
+
+O M3 transformado é o melhor modelo até aqui, com R² de validação de 0,6678 e RMSE de 0,6661. O ganho combinado sobre o M2 0,1239 é um pouco menor que a soma dos dois ganhos separados (0,1294). Isso faz sentido, porque parte do que a transformação e a localização explicam é a mesma coisa, por exemplo, a densidade de moradores e o tamanho das casas também mudam de uma região para outra.
+
+```{python}
+modelos_finais = {
+    "M2": (LinearRegression(), features_m2),
+    "M3": (LinearRegression(), features_m3),
+    "M3 transformado": (m3_transformado, features_m3),
+}
+
+resultados_teste = {}
+for nome, (modelo, cols) in modelos_finais.items():
+    pred = modelo.fit(X_train[cols], y_train).predict(X_test[cols])
+    resultados_teste[nome] = {
+        "R² (CV)": cvs[nome]["test_r2"].mean(),
+        "R² (teste)": r2_score(y_test, pred),
+        "RMSE (teste)": root_mean_squared_error(y_test, pred),
+        "MAE (teste)": mean_absolute_error(y_test, pred),
+    }
+
+pd.DataFrame(resultados_teste).T.round(4)
+```
+
+Como a transformação está dentro do pipeline, o teste cego passa pelas mesmas transformações automaticamente ao chamar `predict`. No teste, o M3 transformado tem R² de 0,6515 e MAE de 0,4885, ou seja, um erro típico de cerca de US$ 49 mil por bairro, contra US$ 58 mil do M2. Assim como na aula, os modelos ficam um pouco piores no teste do que na validação cruzada, mas a ordem entre eles se mantém.
+
+## 4. Repita a validação cruzada do M1 com 10 dobras e com outro `random_state`. O que muda na média e no desvio-padrão do R²?
+
+```{python}
+configuracoes = {
+    "5 dobras, random_state=42": KFold(n_splits=5, shuffle=True, random_state=42),
+    "10 dobras, random_state=42": KFold(n_splits=10, shuffle=True, random_state=42),
+    "5 dobras, random_state=7": KFold(n_splits=5, shuffle=True, random_state=7),
+    "10 dobras, random_state=7": KFold(n_splits=10, shuffle=True, random_state=7),
+}
+
+r2_m1 = {
+    nome: cross_validate(LinearRegression(), X_train[features_m1], y_train,
+                         cv=folds, scoring="r2")["test_score"]
+    for nome, folds in configuracoes.items()
+}
+
+(
+    pd.DataFrame(
+        {
+            nome: {
+                "média": r2.mean(),
+                "desvio-padrão": pd.Series(r2).std(),
+                "mínimo": r2.min(),
+                "máximo": r2.max(),
+            }
+            for nome, r2 in r2_m1.items()
+        }
+    )
+    .T
+    .round(4)
+)
+```
+
+A média do R² praticamente não muda, fica em torno de 0,477 em todas as configurações. Já o desvio-padrão muda bastante, com 10 dobras ele fica maior, porque cada dobra de validação fica com metade dos bairros que tinha com 5 dobras, e o R² de cada uma oscila mais, dependendo de quais bairros caíram nela. 
+
+Trocar o `random_state` também muda o desvio-padrão, mostrando que ele depende da divisão sorteada. Ou seja, a estimativa média do desempenho do M1 é estável, e o que varia é só a dispersão entre as dobras.
