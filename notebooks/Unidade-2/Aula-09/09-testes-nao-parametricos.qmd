@@ -444,7 +444,7 @@ O Mann-Whitney mostra que o layout A leva a cliques mais rápidos (p = 0,024). O
 
 ```{python}
 # Carrega a base de carros
-mtcars = pd.read_csv("../../../data/mtcars.csv"")
+mtcars = pd.read_csv("../../../data/mtcars.csv")
 ```
 
 ```{python}
